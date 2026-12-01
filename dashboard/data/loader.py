@@ -320,10 +320,23 @@ def load_jobless_claims() -> tuple[dict[str, pd.Series], dict[str, str]]:
     }
 
 
-def load_jolts() -> tuple[dict[str, pd.Series], dict[str, str]]:
-    openings, e1 = _fetch(s.JOLTS_OPENINGS)
-    quits, e2 = _fetch(s.JOLTS_QUITS)
-    return {"Job Openings": openings, "Quits": quits}, {"Job Openings": e1, "Quits": e2}
+def load_labor_flows() -> tuple[dict[str, pd.Series], dict[str, str]]:
+    """JOLTS openings, hires, quits and layoffs rates (as BLS publishes
+    them) alongside 6-month annualized wage growth. JOLTS runs about a month
+    behind the payroll survey, so every line is trimmed to the same last
+    month.
+    """
+    fetched = {
+        "Openings Rate": _fetch(s.JOLTS_OPENINGS_RATE),
+        "Hires Rate": _fetch(s.JOLTS_HIRES_RATE),
+        "Quits Rate": _fetch(s.JOLTS_QUITS_RATE),
+        "Layoffs Rate": _fetch(s.JOLTS_LAYOFFS_RATE),
+    }
+    ahe, ahe_err = _fetch(s.AVG_HOURLY_EARNINGS)
+    fetched["Wage Growth (6-Mo Annualized)"] = (window_annualized_pct(ahe, "M", 6), ahe_err)
+    aligned = align_to_common_end(*(series for series, _ in fetched.values()))
+    data = dict(zip(fetched, aligned))
+    return data, {label: err for label, (_, err) in fetched.items()}
 
 
 def load_labor_tightness_ratio() -> tuple[dict[str, pd.Series], dict[str, str]]:

@@ -94,16 +94,26 @@ with grid.cell():
     )
 
 with grid.cell():
-    data, errors = loader.load_jolts()
+    data, errors = loader.load_labor_flows()
     render_line_section(
-        "JOLTS: Job Openings & Quits",
-        "jolts",
+        "JOLTS Labor Turnover Rates & Wage Growth",
+        "labor_flows",
         data,
         errors,
         freq="M",
-        unit="thousands",
-        y_title="Level (thousands)",
-        sources=[s.JOLTS_OPENINGS, s.JOLTS_QUITS],
+        unit="pct",
+        description="Openings ÷ (employment + openings); hires, quits (voluntary, excluding retirements) "
+        "and layoffs & discharges ÷ employment — all as published by BLS. Wage growth: average hourly "
+        "earnings, all private employees, 6-month annualized.",
+        y_title="%",
+        sources=[
+            s.JOLTS_OPENINGS_RATE,
+            s.JOLTS_HIRES_RATE,
+            s.JOLTS_QUITS_RATE,
+            s.JOLTS_LAYOFFS_RATE,
+            s.AVG_HOURLY_EARNINGS,
+        ],
+        clip_outliers=True,
     )
 
 with grid.cell():
