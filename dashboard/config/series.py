@@ -38,7 +38,14 @@ AVG_HOURLY_EARNINGS = "CES0500000003"
 INITIAL_CLAIMS = "ICSA"
 INITIAL_CLAIMS_4WK_AVG = "IC4WSA"
 JOLTS_OPENINGS = "JTSJOL"
-JOLTS_QUITS = "JTSQUL"
+
+# JOLTS rates as BLS publishes them (total nonfarm, SA, rounded to 0.1):
+# openings / (employment + openings); hires, quits and layoffs & discharges
+# each / employment. Quits exclude retirements and transfers.
+JOLTS_OPENINGS_RATE = "JTSJOR"
+JOLTS_HIRES_RATE = "JTSHIR"
+JOLTS_QUITS_RATE = "JTSQUR"
+JOLTS_LAYOFFS_RATE = "JTSLDR"
 
 UNEMPLOYED_LEVEL = "UNEMPLOY"  # Unemployment Level, thousands of persons
 HOUSEHOLD_EMPLOYMENT = "CE16OV"  # Employment Level (household/CPS survey)
