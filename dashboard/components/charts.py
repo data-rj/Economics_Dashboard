@@ -66,6 +66,10 @@ def _axis_style(title: str | None = None, unit: str | None = None, color: str | 
         showline=True,
         linecolor=AXIS_LINE_COLOR,
         title=dict(text=title) if title else None,
+        # The layout's 10px margins rely on this to make room for tick
+        # labels and axis titles. Streamlit's chart theme turns it on
+        # implicitly; a plain Plotly page (the static site) does not.
+        automargin=True,
     )
     style.update(_TICKS.get(unit, {}))
     if color:

@@ -11,6 +11,7 @@ import time
 import pandas as pd
 import requests
 import streamlit as st
+from streamlit import runtime
 
 from dashboard.config.settings import CACHE_TTL_SECONDS, FRED_BASE_URL
 
@@ -40,15 +41,19 @@ def clear_cached_data() -> None:
 
 
 def get_api_key() -> str | None:
-    """Resolve the FRED API key: user-entered override > st.secrets > env var."""
-    override = st.session_state.get("fred_api_key_override")
-    if override:
-        return override
-    try:
-        if "FRED_API_KEY" in st.secrets:
-            return st.secrets["FRED_API_KEY"]
-    except Exception:
-        pass
+    """Resolve the FRED API key: user-entered override > st.secrets > env var.
+    Outside a running Streamlit app (the static-site build) only the
+    environment variable applies.
+    """
+    if runtime.exists():
+        override = st.session_state.get("fred_api_key_override")
+        if override:
+            return override
+        try:
+            if "FRED_API_KEY" in st.secrets:
+                return st.secrets["FRED_API_KEY"]
+        except Exception:
+            pass
     return os.environ.get("FRED_API_KEY")
 
 

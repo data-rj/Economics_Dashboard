@@ -98,5 +98,12 @@ def kpi_row(items: list[dict]) -> None:
     qualitative tag (e.g. "Severe Shortage") for series with a known
     interpretive threshold}.
     """
-    tiles = "".join(_tile_html(item) for item in items)
-    st.markdown(f'{_CSS}<div class="kpi-grid">{tiles}</div>', unsafe_allow_html=True)
+    st.markdown(_CSS + kpi_row_html(items), unsafe_allow_html=True)
+
+
+def kpi_row_html(items: list[dict]) -> str:
+    """The tiles' HTML without the <style> block (see KPI_CSS)."""
+    return '<div class="kpi-grid">' + "".join(_tile_html(item) for item in items) + "</div>"
+
+
+KPI_CSS = _CSS.removeprefix("<style>").removesuffix("</style>").strip()
