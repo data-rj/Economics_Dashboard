@@ -7,8 +7,8 @@ import streamlit as st
 
 from dashboard.components.kpi import kpi_row
 from dashboard.config.settings import APP_TITLE, CACHE_TTL_SECONDS
-from dashboard.data import loader
 from dashboard.data.fred_client import clear_cached_data, has_api_key, last_fetch_time
+from dashboard.sections import SECTIONS as ALL_SECTIONS
 from dashboard.utils.daterange import global_range_control
 
 FRED_KEY_URL = "https://fred.stlouisfed.org/docs/api/api_key.html"
@@ -84,43 +84,14 @@ def home() -> None:
 # pages/ folder, and on the first run after a server start it resolves a
 # section URL against that instead of the navigation below, showing a
 # "Page not found" dialog over the (correct) page.
-overview = st.Page(
-    "views/1_Economic_Overview.py", title="Economic Overview", icon="📈", url_path="economic-overview"
-)
-labor = st.Page("views/2_Labor_Market.py", title="Labor Market", icon="👷", url_path="labor-market")
-consumer = st.Page("views/3_The_Consumer.py", title="The Consumer", icon="🛍️", url_path="the-consumer")
-corporate = st.Page(
-    "views/4_Corporate_America.py", title="Corporate America", icon="🏢", url_path="corporate-america"
-)
-investment = st.Page(
-    "views/5_Public_and_Private_Investment.py",
-    title="Public & Private Investment",
-    icon="🏗️",
-    url_path="investment",
-)
-government = st.Page("views/6_Government.py", title="Government", icon="🏛️", url_path="government")
-prices = st.Page(
-    "views/7_Prices_and_Monetary_Policy.py",
-    title="Prices & Monetary Policy",
-    icon="💵",
-    url_path="prices-monetary-policy",
-)
+SECTIONS = [
+    (st.Page(section.view_file, title=section.title, icon=section.icon, url_path=section.slug), section.load_kpis)
+    for section in ALL_SECTIONS
+]
 home_page = st.Page(home, title="Home", icon="🏠", url_path="", default=True)
 
-SECTIONS = [
-    (overview, loader.load_gdp_kpis),
-    (labor, loader.load_labor_kpis),
-    (consumer, loader.load_consumer_kpis),
-    (corporate, loader.load_corporate_kpis),
-    (investment, loader.load_investment_kpis),
-    (government, loader.load_government_kpis),
-    (prices, loader.load_prices_kpis),
-]
-
 render_sidebar()
-nav = st.navigation(
-    [home_page, overview, labor, consumer, corporate, investment, government, prices]
-)
+nav = st.navigation([home_page] + [page for page, _ in SECTIONS])
 # Without a key every tile and chart would show the same error; say it once.
 if has_api_key():
     nav.run()

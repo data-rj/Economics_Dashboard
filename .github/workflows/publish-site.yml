@@ -1,0 +1,83 @@
+name: Publish static site
+
+on:
+  schedule:
+    # Weekdays at 14:05 UTC: 9:05 AM Eastern in winter, 10:05 AM in summer,
+    # either way after the 8:30 AM data releases reach FRED.
+    - cron: "5 14 * * 1-5"
+  workflow_dispatch: # "Run workflow" button for an on-demand refresh
+  push:
+    branches: [main]
+    paths:
+      - "dashboard/**"
+      - "build_site.py"
+      - "requirements.txt"
+      - ".github/workflows/publish-site.yml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One publish at a time; a newer run waits rather than cancelling one mid-deploy.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      has_key: ${{ steps.key.outputs.present }}
+    steps:
+      - name: Check for the FRED API key secret
+        id: key
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: |
+          if [ -z "$FRED_API_KEY" ]; then
+            echo "::warning::The FRED_API_KEY repository secret is not set, so nothing was built or published."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.present == 'true'
+
+      - uses: actions/setup-python@v5
+        if: steps.key.outputs.present == 'true'
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        if: steps.key.outputs.present == 'true'
+        run: pip install -r requirements.txt
+
+      # Exits non-zero without output if FRED is broadly unavailable, which
+      # stops this run and leaves the previously published site in place.
+      - name: Build site
+        if: steps.key.outputs.present == 'true'
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: python build_site.py --out _site
+
+      - uses: actions/configure-pages@v5
+        if: steps.key.outputs.present == 'true'
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.key.outputs.present == 'true'
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.has_key == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
