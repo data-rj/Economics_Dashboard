@@ -20,6 +20,8 @@ def format_period(date: pd.Timestamp, freq: str) -> str:
     if freq == "Q":
         q = (date.month - 1) // 3 + 1
         return f"Q{q} {date.year}"
+    if freq == "FY":  # federal fiscal year, dated at its Sep 30 end
+        return f"FY{date.year}"
     return date.strftime(FREQ_PERIOD_FORMAT.get(freq, "%b %d, %Y"))
 
 

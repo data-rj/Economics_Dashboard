@@ -20,7 +20,7 @@ def render_sidebar() -> None:
     st.sidebar.title(APP_TITLE)
     st.sidebar.caption(
         "Data from FRED (Federal Reserve Bank of St. Louis), the Atlanta Fed, "
-        "and the New York Fed."
+        "the New York Fed, the U.S. Treasury and OMB."
     )
     if not has_api_key():
         st.sidebar.warning("No FRED API key found.")

@@ -120,9 +120,21 @@ INVENTORY_SALES_RATIO = "ISRATIO"
 
 # ---- Government ----
 GOV_CONSUMPTION_INVESTMENT_REAL = "GCEC1"
-FEDERAL_RECEIPTS = "FGRECPT"
-FEDERAL_OUTLAYS = "FGEXPND"
-FEDERAL_DEFICIT_MONTHLY = "MTSDS133FMS"
+
+# Monthly Treasury Statement on FRED: budget-basis totals, millions of
+# dollars, not seasonally adjusted, from Oct 1980. Used as 12-month sums.
+MTS_RECEIPTS = "MTSR133FMS"
+MTS_OUTLAYS = "MTSO133FMS"
+
+# Not on FRED, fetched directly:
+# - Treasury Fiscal Data, Monthly Treasury Statement Table 9 (receipts by
+#   source, outlays by function, from Mar 2015; amounts in dollars). Supplies
+#   monthly net interest and the fiscal-year budget flows.
+TREASURY_MTS_TABLE9_URL = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v1/accounting/mts/mts_table_9"
+# - OMB Historical Tables, Table 8.4 (outlays by Budget Enforcement Act
+#   category as % of GDP, fiscal years from 1962). Its file name changes with
+#   each budget (e.g. hist08z4_fy2027.xlsx), so it's found from this page.
+OMB_HISTORICAL_TABLES_URL = "https://www.whitehouse.gov/omb/information-resources/budget/historical-tables/"
 
 # Debt held by the public excludes intragovernmental holdings (e.g. the
 # Social Security trust fund) — the Treasury/OMB measure of debt actually

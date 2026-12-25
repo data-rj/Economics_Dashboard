@@ -23,6 +23,7 @@ from dashboard.config.settings import (
     CHART_HEIGHT,
     GRID_COLOR,
     RECESSION_SHADE_COLOR,
+    STATUS,
     ZERO_LINE_COLOR,
 )
 from dashboard.utils.formatting import format_value, legend_label
@@ -273,9 +274,11 @@ def area_chart(
     y_title: str | None = None,
     zero_line: bool = True,
     recession_periods: RecessionPeriods | None = None,
+    stacked: bool = False,
 ) -> go.Figure:
-    """Single-axis filled area chart — e.g. a standalone deficit/surplus
-    series where a second axis isn't needed.
+    """Single-axis filled area chart. stacked=True stacks the series on top
+    of each other (e.g. spending categories that add up to a total) instead
+    of filling each one down to zero.
     """
     fig = go.Figure()
     for i, (label, series) in enumerate(series_dict.items()):
@@ -286,10 +289,11 @@ def area_chart(
                 x=clean.index,
                 y=clean.values,
                 mode="lines",
-                fill="tozeroy",
+                stackgroup="one" if stacked else None,
+                fill=None if stacked else "tozeroy",
                 name=legend_label(label, series, freq, unit),
                 line=dict(width=1.5, color=color),
-                fillcolor=_to_rgba(color, 0.25),
+                fillcolor=_to_rgba(color, 0.55 if stacked else 0.25),
                 hovertemplate=_hover_fmt(unit) + "<extra>" + label + "</extra>",
             )
         )
@@ -299,6 +303,102 @@ def area_chart(
     fig.update_xaxes(**_axis_style())
     fig.update_yaxes(**_axis_style(title=y_title, unit=unit))
     _add_recession_bands(fig, recession_periods)
+    return fig
+
+
+def gap_fill_chart(
+    upper_label: str,
+    upper: pd.Series,
+    lower_label: str,
+    lower: pd.Series,
+    freq: str,
+    unit: str,
+    y_title: str | None = None,
+    recession_periods: RecessionPeriods | None = None,
+    gap_labels: tuple[str, str] = ("Deficit", "Surplus"),
+) -> go.Figure:
+    """Two lines with the area between them shaded by which is higher: the
+    first gap label (e.g. "Deficit", red) where `upper` is above `lower`, the
+    second (e.g. "Surplus", green) where it is below. The shading is drawn
+    as its own legend entries, so the colors are never the only cue.
+    """
+    both = pd.concat([upper.rename("u"), lower.rename("l")], axis=1).dropna()
+    over_label, under_label = gap_labels
+    fig = go.Figure()
+    shading = [
+        (both["l"], both[["u", "l"]].max(axis=1), over_label, STATUS["critical"]),
+        (both["u"], both[["u", "l"]].max(axis=1), under_label, STATUS["good"]),
+    ]
+    for base, top, label, color in shading:
+        shown = bool((top - base > 1e-9).any())
+        fig.add_trace(go.Scatter(x=both.index, y=base, mode="lines", line=dict(width=0), hoverinfo="skip", showlegend=False))
+        fig.add_trace(
+            go.Scatter(
+                x=both.index,
+                y=top,
+                mode="lines",
+                line=dict(width=0),
+                fill="tonexty",
+                fillcolor=_to_rgba(color, 0.22),
+                name=label,
+                hoverinfo="skip",
+                showlegend=shown,
+            )
+        )
+    for i, (label, series) in enumerate(((upper_label, upper), (lower_label, lower))):
+        clean = series.dropna()
+        fig.add_trace(
+            go.Scatter(
+                x=clean.index,
+                y=clean.values,
+                mode="lines",
+                name=legend_label(label, series, freq, unit),
+                line=dict(width=2, color=CATEGORICAL_ORDER[i]),
+                hovertemplate=_hover_fmt(unit) + "<extra>" + label + "</extra>",
+            )
+        )
+    fig.update_layout(**BASE_LAYOUT)
+    fig.update_xaxes(**_axis_style())
+    fig.update_yaxes(**_axis_style(title=y_title, unit=unit))
+    _add_recession_bands(fig, recession_periods)
+    return fig
+
+
+def sankey_chart(sources: dict[str, float], uses: dict[str, float], center_label: str) -> go.Figure:
+    """A two-stage flow diagram: each source flows into one center node, which
+    flows out to each use. Values are $ billions and must be positive. Node labels carry their
+    value and share of the total, so the diagram reads without hovering.
+    """
+    total = sum(uses.values())
+    source_names, use_names = list(sources), list(uses)
+    labels = (
+        [f"{name}<br>{format_value(v / 1000, 'usd_t')} ({v / total:.0%})" for name, v in sources.items()]
+        + [f"{center_label}<br>{format_value(total / 1000, 'usd_t')}"]
+        + [f"{name}<br>{format_value(v / 1000, 'usd_t')} ({v / total:.0%})" for name, v in uses.items()]
+    )
+    center = len(source_names)
+    node_colors = (
+        [CATEGORICAL_ORDER[i % len(CATEGORICAL_ORDER)] for i in range(len(source_names))]
+        + ["#9c9c96"]
+        + [CATEGORICAL_ORDER[(i + len(source_names)) % len(CATEGORICAL_ORDER)] for i in range(len(use_names))]
+    )
+    link_source = list(range(center)) + [center] * len(use_names)
+    link_target = [center] * center + list(range(center + 1, center + 1 + len(use_names)))
+    link_value = list(sources.values()) + list(uses.values())
+    link_colors = [_to_rgba(node_colors[s], 0.35) for s in range(center)] + [
+        _to_rgba(node_colors[t], 0.35) for t in range(center + 1, center + 1 + len(use_names))
+    ]
+    fig = go.Figure(
+        go.Sankey(
+            arrangement="snap",
+            valueformat="$,.0f",
+            valuesuffix="B",
+            node=dict(label=labels, color=node_colors, pad=22, thickness=16, line=dict(width=0)),
+            link=dict(source=link_source, target=link_target, value=link_value, color=link_colors),
+        )
+    )
+    layout = {**BASE_LAYOUT, "height": 560, "showlegend": False, "hovermode": None}
+    fig.update_layout(**layout)
     return fig
 
 

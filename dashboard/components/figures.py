@@ -8,7 +8,14 @@ from dataclasses import dataclass
 import pandas as pd
 import plotly.graph_objects as go
 
-from dashboard.components.charts import area_chart, dual_axis_chart, multi_line_chart, stacked_bar_chart
+from dashboard.components.charts import (
+    area_chart,
+    dual_axis_chart,
+    gap_fill_chart,
+    multi_line_chart,
+    sankey_chart,
+    stacked_bar_chart,
+)
 from dashboard.data.recessions import load_recession_periods
 from dashboard.utils.daterange import clip_to_range
 from dashboard.utils.transforms import to_quarter_end
@@ -29,6 +36,8 @@ class LoadedChart:
 
 
 def has_data(kind: str, loaded: LoadedChart) -> bool:
+    if kind == "sankey":
+        return bool(loaded.data)
     if kind == "dual":
         return any(not loaded.data[side][1].dropna().empty for side in ("left", "right"))
     return any(not series.dropna().empty for series in loaded.data.values())
@@ -98,6 +107,8 @@ def build_chart_figure(chart, loaded: LoadedChart, range_label: str, full_y: boo
     y-axis on charts that clip outliers. Call only when has_data() is true.
     """
     freq, opts = chart.freq, chart.options
+    if chart.kind == "sankey":
+        return _budget_sankey(loaded.data, **opts), []
     if chart.kind == "dual":
         left_label, left_series, left_unit = loaded.data["left"]
         right_label, right_series, right_unit = loaded.data["right"]
@@ -117,6 +128,10 @@ def build_chart_figure(chart, loaded: LoadedChart, range_label: str, full_y: boo
 
     if chart.kind == "area":
         fig = area_chart(clipped, freq, chart.unit, recession_periods=recessions, **opts)
+        return _fiscal_year_hover(fig, freq), _notes(recessions)
+    if chart.kind == "gap":
+        (upper_label, upper), (lower_label, lower) = clipped.items()
+        fig = gap_fill_chart(upper_label, upper, lower_label, lower, freq, chart.unit, recession_periods=recessions, **opts)
         return fig, _notes(recessions)
 
     y_range = None
@@ -128,4 +143,24 @@ def build_chart_figure(chart, loaded: LoadedChart, range_label: str, full_y: boo
         )
     else:
         fig = multi_line_chart(clipped, freq, chart.unit, recession_periods=recessions, y_range=y_range, **opts)
-    return fig, _notes(recessions, clipped=y_range is not None)
+    return _fiscal_year_hover(fig, freq), _notes(recessions, clipped=y_range is not None)
+
+
+def _fiscal_year_hover(fig: go.Figure, freq: str) -> go.Figure:
+    """Fiscal-year points are dated Sep 30; label them "FY2025" on hover."""
+    if freq == "FY":
+        fig.update_xaxes(hoverformat="FY%Y")
+    return fig
+
+
+def _budget_sankey(flows: dict, center_label: str = "Federal spending") -> go.Figure:
+    """Receipts by source plus the deficit (borrowing) flowing into spending
+    by function, for one fiscal year. In a surplus year there is no
+    borrowing inflow and the surplus shows as an outflow instead."""
+    sources = dict(flows["receipts"])
+    uses = dict(flows["outlays"])
+    if flows["deficit"] > 0:
+        sources["Borrowing (deficit)"] = flows["deficit"]
+    elif flows["deficit"] < 0:
+        uses["Surplus"] = -flows["deficit"]
+    return sankey_chart(sources, uses, center_label=f"FY{flows['fiscal_year']} {center_label}")

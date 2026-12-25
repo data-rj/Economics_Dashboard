@@ -64,7 +64,7 @@ def render_chart(chart) -> None:
         st.markdown(f"#### {chart.title}")
         if chart.description:
             st.caption(chart.description)
-        range_label = range_control(chart.key)
+        range_label = range_control(chart.key, chart.ranges, chart.default_range) if chart.ranges else ""
         notes: list[str] = []
         if has_data(chart.kind, loaded):
             full_y = st.toggle("Full y-range", key=f"fullrange_{chart.key}") if chart.clip_outliers else False

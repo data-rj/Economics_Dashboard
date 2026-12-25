@@ -10,6 +10,7 @@ from __future__ import annotations
 import pandas as pd
 
 from dashboard.config import series as s
+from dashboard.data import omb, treasury
 from dashboard.data.fred_client import safe_fetch_series
 from dashboard.data.nowcasts import get_nyfed_nowcast
 from dashboard.utils.formatting import kpi_period_label, latest_value_and_period
@@ -23,6 +24,8 @@ from dashboard.utils.transforms import (
     period_annualized_pct,
     ratio,
     resample_mean,
+    to_month_end,
+    to_quarter_end,
     trailing_sum,
     trailing_time_average,
     window_annualized_pct,
@@ -705,14 +708,13 @@ def load_inventory_ratio() -> tuple[dict[str, pd.Series], dict[str, str]]:
 
 def load_government_kpis() -> list[dict]:
     gov_data, gov_errors = load_gov_consumption_yoy()
-    deficit_data, deficit_errors = load_federal_deficit()
     debt_data, debt_errors = load_federal_debt_metrics()
 
     gov_raw, _gov_raw_err = _fetch(s.GOV_CONSUMPTION_INVESTMENT_REAL)
     gov_qoq_annualized = period_annualized_pct(gov_raw, "Q")
 
-    deficit_series = deficit_data["Federal Deficit (TTM)"]
-    deficit_yoy_change = diff(deficit_series, 12)  # monthly series -> 12 periods = 1 year
+    deficit_pct, deficit_err = _deficit_share_of_gdp()
+    deficit_yoy_change = diff(deficit_pct, 12)  # monthly series -> 12 periods = 1 year
 
     debt_label, debt_series, debt_unit = debt_data["left"]
     debt_yoy_change = diff(debt_series, 4)  # quarterly series -> 4 periods = 1 year
@@ -727,12 +729,12 @@ def load_government_kpis() -> list[dict]:
             sub_metrics=[("QoQ Annualized", gov_qoq_annualized, "pct")],
         ),
         kpi_from_series(
-            "Federal Deficit (TTM)",
-            deficit_series,
+            "Federal Deficit, % of GDP (12-Mo)",
+            deficit_pct,
             "M",
-            "usd_b",
-            deficit_errors["Federal Deficit (TTM)"],
-            sub_metrics=[("YoY Change", deficit_yoy_change, "usd_b")],
+            "pct",
+            deficit_err,
+            sub_metrics=[("YoY Change", deficit_yoy_change, "pp")],
         ),
         kpi_from_series(
             debt_label,
@@ -752,23 +754,96 @@ def load_gov_consumption_yoy() -> tuple[dict[str, pd.Series], dict[str, str]]:
     }
 
 
-def load_federal_outlays_receipts() -> tuple[dict[str, pd.Series], dict[str, str]]:
-    receipts, e1 = _fetch(s.FEDERAL_RECEIPTS)
-    outlays, e2 = _fetch(s.FEDERAL_OUTLAYS)
-    # Align to a common last quarter — one series occasionally updates on
-    # FRED a cycle ahead of the other, which otherwise shows the two lines
-    # ending at different quarters.
-    receipts, outlays = align_to_common_end(receipts, outlays)
-    return {"Federal Receipts": receipts, "Federal Outlays": outlays}, {
-        "Federal Receipts": e1,
-        "Federal Outlays": e2,
+def _ttm_share_of_gdp(monthly_millions: pd.Series) -> tuple[pd.Series, str | None]:
+    """A monthly flow (millions of $, e.g. outlays) summed over the trailing
+    12 months, as a percent of nominal GDP over the same 12 months, indexed
+    by month start. GDP is quarterly at an annual rate, so each month takes
+    its quarter's rate and 12 months of those are averaged. The result ends
+    at the last month GDP covers, rather than dividing by a guessed GDP.
+    """
+    gdp, err = _fetch(s.GDP_NOMINAL)  # billions, SAAR
+    flow = monthly_millions.dropna()
+    if gdp.dropna().empty or flow.empty:
+        return pd.Series(dtype=float), err
+    gdp = gdp.dropna()
+    months = pd.date_range(gdp.index.min(), gdp.index.max() + pd.DateOffset(months=2), freq="MS")
+    gdp_monthly = gdp.reindex(months).ffill(limit=2)
+    gdp_12m = gdp_monthly.rolling(12, min_periods=12).mean() * 1000  # millions of $ over 12 months
+    flow_12m = trailing_sum(flow.asfreq("MS"), 12)
+    return (flow_12m / gdp_12m * 100).dropna(), err
+
+
+def _fiscal_shares() -> tuple[pd.Series, pd.Series, str | None]:
+    """12-month receipts and outlays as % of GDP (Monthly Treasury Statement)."""
+    receipts, e1 = _fetch(s.MTS_RECEIPTS)
+    outlays, e2 = _fetch(s.MTS_OUTLAYS)
+    receipts_pct, e3 = _ttm_share_of_gdp(receipts)
+    outlays_pct, _ = _ttm_share_of_gdp(outlays)
+    receipts_pct, outlays_pct = receipts_pct.align(outlays_pct, join="inner")
+    return receipts_pct, outlays_pct, e1 or e2 or e3
+
+
+def _deficit_share_of_gdp() -> tuple[pd.Series, str | None]:
+    """12-month deficit as % of GDP (positive = deficit), dated at month end."""
+    receipts_pct, outlays_pct, err = _fiscal_shares()
+    return to_month_end(outlays_pct - receipts_pct), err
+
+
+def load_fiscal_balance() -> tuple[dict[str, pd.Series], dict[str, str]]:
+    """Outlays and receipts, 12-month sums as % of GDP, dated at month end."""
+    receipts_pct, outlays_pct, err = _fiscal_shares()
+    data = {"Outlays": to_month_end(outlays_pct), "Receipts": to_month_end(receipts_pct)}
+    return data, {"Outlays": err, "Receipts": err}
+
+
+def load_deficit_decomposition() -> tuple[dict[str, pd.Series], dict[str, str], tuple[str, pd.Series]]:
+    """The 12-month deficit as % of GDP, split into net interest and the
+    primary deficit (everything else: non-interest outlays minus receipts).
+    Treasury's monthly net interest starts in Mar 2015, so this starts in
+    early 2016.
+    """
+    receipts_pct, outlays_pct, err = _fiscal_shares()
+    interest, interest_err = treasury.net_interest_monthly()
+    interest_pct, _ = _ttm_share_of_gdp(interest)
+    deficit_pct = outlays_pct - receipts_pct
+    deficit_pct, interest_pct = deficit_pct.align(interest_pct, join="inner")
+    data = {
+        "Primary deficit": to_month_end(deficit_pct - interest_pct),
+        "Net interest": to_month_end(interest_pct),
     }
+    errors = {"Primary deficit": err, "Net interest": interest_err}
+    return data, errors, ("Total deficit", to_month_end(deficit_pct))
 
 
-def load_federal_deficit() -> tuple[dict[str, pd.Series], dict[str, str]]:
-    deficit, e1 = _fetch(s.FEDERAL_DEFICIT_MONTHLY)
-    ttm_deficit = trailing_sum(deficit, 12) / 1000  # millions -> billions
-    return {"Federal Deficit (TTM)": ttm_deficit}, {"Federal Deficit (TTM)": e1}
+def load_outlay_composition() -> tuple[dict[str, pd.Series], dict[str, str]]:
+    """Mandatory, discretionary and net interest outlays as % of GDP by
+    fiscal year (OMB Historical Table 8.4); the three add up to total outlays.
+    """
+    table, err = omb.outlays_by_category()
+    labels = ["Mandatory", "Discretionary", "Net interest"]
+    data = {label: table.get(label, pd.Series(dtype=float)) for label in labels}
+    return data, {label: err for label in labels}
+
+
+def load_fiscal_impulse() -> tuple[dict[str, pd.Series], dict[str, str]]:
+    """The 12-month change in the deficit as % of GDP (positive = the deficit
+    widened, i.e. fiscal stimulus), with real GDP growth and unemployment.
+    All three end on the same month.
+    """
+    deficit_pct, e1 = _deficit_share_of_gdp()
+    impulse = deficit_pct - deficit_pct.shift(12)  # regular monthly index from _ttm_share_of_gdp
+    real_gdp, e2 = _fetch(s.REAL_GDP)
+    unrate, e3 = _fetch(s.UNRATE)
+    series = align_to_common_end(impulse, to_quarter_end(yoy_pct(real_gdp, "Q")), to_month_end(unrate))
+    labels = ["Fiscal Impulse (Δ Deficit, % of GDP)", "Real GDP Growth (YoY)", "Unemployment Rate"]
+    return dict(zip(labels, series)), dict(zip(labels, [e1, e2, e3]))
+
+
+def load_budget_flows() -> tuple[dict, dict[str, str]]:
+    """Receipts by source and outlays by function for the latest complete
+    fiscal year (Treasury), for the budget-flow diagram."""
+    flows, err = treasury.fiscal_year_flows()
+    return flows or {}, {"Budget flows": err}
 
 
 def load_federal_debt_metrics() -> tuple[dict, dict[str, str]]:
