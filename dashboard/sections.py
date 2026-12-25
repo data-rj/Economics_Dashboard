@@ -9,7 +9,9 @@ from typing import Callable
 from dashboard.components.figures import LoadedChart
 from dashboard.config import series as s
 from dashboard.config.settings import STATUS
+from dashboard.config.sources import MTS_TABLE_9, OMB_TABLE_8_4
 from dashboard.data import loader
+from dashboard.utils.daterange import ANNUAL_DEFAULT_RANGE, ANNUAL_RANGES, DEFAULT_RANGE, STANDARD_RANGES
 from dashboard.utils.transforms import net_total
 
 
@@ -17,7 +19,7 @@ from dashboard.utils.transforms import net_total
 class Chart:
     key: str
     title: str
-    kind: str  # "line" | "bar" | "dual" | "area"
+    kind: str  # "line" | "bar" | "dual" | "area" | "gap" | "sankey"
     load: Callable[[], LoadedChart]
     freq: str
     unit: str | None = None  # not used by "dual", whose sides carry their own units
@@ -26,6 +28,8 @@ class Chart:
     full_width: bool = False
     clip_outliers: bool = False
     options: dict = field(default_factory=dict)  # passed to the chart builder
+    ranges: tuple[str, ...] = STANDARD_RANGES  # range buttons; () for a single-period chart
+    default_range: str = DEFAULT_RANGE  # used when the "all charts" range isn't in `ranges`
 
 
 @dataclass
@@ -53,6 +57,11 @@ def _with_net_total(load_fn, total_label: str) -> Callable[[], LoadedChart]:
 def _payrolls() -> LoadedChart:
     change, avg3, err = loader.load_payrolls_change()
     return LoadedChart({"Monthly Change": change}, {"Monthly Change": err}, ("3-Month Moving Average", avg3))
+
+
+def _deficit_decomposition() -> LoadedChart:
+    data, errors, total = loader.load_deficit_decomposition()
+    return LoadedChart(data, errors, total)
 
 
 OVERVIEW = Section(
@@ -434,25 +443,57 @@ GOVERNMENT = Section(
             options=dict(zero_line=True, y_title="YoY % change"),
         ),
         Chart(
-            key="fed_outlays_receipts",
-            title="Federal Outlays & Receipts",
-            kind="line",
-            load=_plain(loader.load_federal_outlays_receipts),
-            freq="Q",
-            unit="usd_b",
-            description="Seasonally adjusted annual rate.",
-            sources=(s.FEDERAL_RECEIPTS, s.FEDERAL_OUTLAYS),
-            options=dict(y_title="$ Billions (SAAR)"),
+            key="fiscal_balance",
+            title="Federal Outlays vs. Receipts (% of GDP)",
+            kind="gap",
+            load=_plain(loader.load_fiscal_balance),
+            freq="M",
+            unit="pct",
+            description="12-month totals as a share of GDP. The shaded gap is the deficit (or surplus).",
+            sources=(s.MTS_OUTLAYS, s.MTS_RECEIPTS, s.GDP_NOMINAL),
+            options=dict(y_title="% of GDP"),
         ),
         Chart(
-            key="fed_deficit",
-            title="Federal Deficit (TTM)",
-            kind="area",
-            load=_plain(loader.load_federal_deficit),
+            key="deficit_decomposition",
+            title="Federal Deficit: Primary Deficit vs. Net Interest (% of GDP)",
+            kind="bar",
+            load=_deficit_decomposition,
             freq="M",
-            unit="usd_b",
-            sources=(s.FEDERAL_DEFICIT_MONTHLY,),
-            options=dict(y_title="$ Billions (TTM)"),
+            unit="pct",
+            description="12-month totals. Net interest is what the Treasury pays on the debt; the primary "
+            "deficit is everything else (non-interest spending minus receipts). Treasury's monthly net "
+            "interest data starts in 2015.",
+            sources=(s.MTS_OUTLAYS, s.MTS_RECEIPTS, MTS_TABLE_9, s.GDP_NOMINAL),
+            options=dict(y_title="% of GDP"),
+        ),
+        Chart(
+            key="outlay_composition",
+            title="Federal Spending by Category (% of GDP)",
+            kind="area",
+            load=_plain(loader.load_outlay_composition),
+            freq="FY",
+            unit="pct",
+            description="By fiscal year (Oct–Sep), actual spending only. Mandatory covers programs such as "
+            "Social Security, Medicare and Medicaid that run without annual appropriations; discretionary "
+            "is set each year by Congress.",
+            sources=(OMB_TABLE_8_4,),
+            ranges=ANNUAL_RANGES,
+            default_range=ANNUAL_DEFAULT_RANGE,
+            options=dict(y_title="% of GDP", stacked=True, zero_line=False),
+        ),
+        Chart(
+            key="fiscal_impulse",
+            title="Fiscal Impulse vs. Growth and Unemployment",
+            kind="line",
+            load=_plain(loader.load_fiscal_impulse),
+            freq="M",
+            unit="pct",
+            description="Fiscal impulse is the change in the 12-month deficit (% of GDP) from a year earlier: "
+            "above zero, the deficit widened (stimulus). It includes automatic stabilizers, such as tax "
+            "receipts falling in a recession, not only policy changes.",
+            sources=(s.MTS_OUTLAYS, s.MTS_RECEIPTS, s.GDP_NOMINAL, s.REAL_GDP, s.UNRATE),
+            clip_outliers=True,
+            options=dict(zero_line=True, y_title="% / pp"),
         ),
         Chart(
             key="fed_debt_metrics",
@@ -464,6 +505,18 @@ GOVERNMENT = Section(
             "different denominators.",
             sources=(s.FEDERAL_DEBT_PUBLIC_PCT_GDP, s.FEDERAL_DEBT_PUBLIC_LEVEL, s.HOUSEHOLD_NET_WORTH),
             options=dict(left_title="Debt, % of GDP", right_title="Debt, % of US Household Net Worth"),
+        ),
+        Chart(
+            key="budget_flows",
+            title="Where the Money Came From and Went (Latest Fiscal Year)",
+            kind="sankey",
+            load=_plain(loader.load_budget_flows),
+            freq="FY",
+            description="Federal receipts by source, plus borrowing to cover the deficit, flowing into "
+            "spending by budget function. Shares are of total spending. Health includes Medicaid.",
+            sources=(MTS_TABLE_9,),
+            full_width=True,
+            ranges=(),
         ),
     ],
 )

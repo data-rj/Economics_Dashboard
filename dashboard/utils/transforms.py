@@ -107,6 +107,16 @@ def to_quarter_end(series: pd.Series) -> pd.Series:
     return series.set_axis(series.index.to_period("Q").end_time.normalize())
 
 
+def to_month_end(series: pd.Series) -> pd.Series:
+    """Relabel a monthly series' index from month START (FRED's convention)
+    to the month's last day, for display only, so monthly lines sit on the
+    same dates as quarter-end quarterly data in a shared chart.
+    """
+    if series.empty:
+        return series
+    return series.set_axis(series.index.to_period("M").end_time.normalize())
+
+
 def drop_future(series: pd.Series, as_of: pd.Timestamp | None = None) -> pd.Series:
     """Truncate a series to remove any datapoints beyond `as_of` (default:
     today). Used for CBO Potential GDP, which is published with a forecast

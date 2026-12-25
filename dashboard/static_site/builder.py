@@ -20,10 +20,11 @@ from dashboard.config.settings import APP_TITLE
 from dashboard.config.sources import fred_source_caption
 from dashboard.data.fred_client import has_api_key
 from dashboard.sections import SECTIONS
-from dashboard.utils.daterange import DEFAULT_RANGE, RANGE_OPTIONS
+from dashboard.utils.daterange import DEFAULT_RANGE, STANDARD_RANGES
 
 ASSETS = Path(__file__).parent / "assets"
-RANGES = list(RANGE_OPTIONS)
+RANGES = list(STANDARD_RANGES)  # the "all charts" buttons
+SNAPSHOT = "all"  # the single variant of a chart with no range buttons
 # Above this share of charts with a data error, the build stops rather than
 # replace a good published site with mostly empty pages.
 MAX_FAILED_CHART_SHARE = 0.5
@@ -41,20 +42,22 @@ class BuildReport:
 
 
 def _chart_variants(chart, loaded) -> dict:
-    """{range or "range|full": {"fig": figure JSON, "notes": caption notes}}."""
+    """{"ranges": [...], "default": range, "variants": {range or "range|full":
+    {"fig": figure JSON, "notes": caption notes}}}."""
     variants = {}
-    for range_label in RANGES:
+    for range_label in chart.ranges or (SNAPSHOT,):
         for full_y in ([False, True] if chart.clip_outliers else [False]):
             fig, notes = build_chart_figure(chart, loaded, range_label, full_y)
             key = f"{range_label}|full" if full_y else range_label
             variants[key] = {"fig": json.loads(fig.to_json()), "notes": " ".join(notes)}
-    return variants
+    default = chart.default_range if chart.ranges else SNAPSHOT
+    return {"ranges": list(chart.ranges), "default": default, "variants": variants}
 
 
-def _range_buttons(attr: str, selected: str) -> str:
+def _range_buttons(attr: str, selected: str, ranges=RANGES) -> str:
     buttons = "".join(
         f'<button type="button" data-{attr}="{r}" aria-pressed="{str(r == selected).lower()}">{r}</button>'
-        for r in RANGES
+        for r in ranges
     )
     return f'<div class="seg" role="group" aria-label="Date range">{buttons}</div>'
 
@@ -74,10 +77,10 @@ def _chart_card(chart, loaded, chart_data: dict) -> str:
             if chart.clip_outliers
             else ""
         )
+        controls = _range_buttons("range", chart.default_range, chart.ranges) if chart.ranges else ""
         body = (
-            f'<div class="controls">{_range_buttons("range", DEFAULT_RANGE)}{toggle}</div>'
-            f'<div class="plot" id="plot-{chart.key}"></div>'
-        )
+            f'<div class="controls">{controls}{toggle}</div>' if controls or toggle else ""
+        ) + f'<div class="plot" id="plot-{chart.key}"></div>'
         notes = '<span class="notes"></span>'
     else:
         body, notes = '<div class="nodata">No data available.</div>', ""
@@ -99,7 +102,7 @@ def _nav(active_slug: str | None, root: str) -> str:
 def _page(title: str, active_slug: str | None, root: str, body: str, as_of: str, chart_data: dict | None) -> str:
     data_script = ""
     if chart_data is not None:
-        payload = json.dumps({"default": DEFAULT_RANGE, "charts": chart_data}, separators=(",", ":"))
+        payload = json.dumps({"default": DEFAULT_RANGE, "ranges": RANGES, "charts": chart_data}, separators=(",", ":"))
         # "</" would end the <script> element early; "<\/" is the same JSON.
         payload = payload.replace("</", "<\\/")
         data_script = f'<script type="application/json" id="chart-data">{payload}</script>'
@@ -121,7 +124,7 @@ def _page(title: str, active_slug: str | None, root: str, body: str, as_of: str,
 <main>
 {body}
 </main>
-<footer>Data as of {escape(as_of)}. Sources: FRED (Federal Reserve Bank of St. Louis), the Atlanta Fed and the New York Fed.
+<footer>Data as of {escape(as_of)}. Sources: FRED (Federal Reserve Bank of St. Louis), the Atlanta Fed, the New York Fed, the U.S. Treasury and OMB.
 Quarterly data is dated at quarter-end; gray bands mark NBER recessions.</footer>
 {data_script}
 </body>

@@ -17,7 +17,12 @@ Every section's tiles and charts are defined once, in
 Data comes from the [FRED API](https://fred.stlouisfed.org/docs/api/fred/)
 (St. Louis Fed), the Atlanta Fed's GDPNow (also published on FRED), and the
 New York Fed's weekly Staff Nowcast (downloaded directly as Excel — it has
-no API).
+no API). The Government page also uses the Treasury's
+[Fiscal Data API](https://fiscaldata.treasury.gov/datasets/monthly-treasury-statement/)
+(Monthly Treasury Statement Table 9: net interest and receipts/outlays by
+category; no key needed) and OMB's
+[Historical Tables](https://www.whitehouse.gov/omb/information-resources/budget/historical-tables/)
+(Table 8.4, mandatory/discretionary spending, downloaded as Excel).
 
 ## Setup
 

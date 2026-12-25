@@ -89,9 +89,8 @@ SOURCE_AGENCY: dict[str, str] = {
     "ISRATIO": CENSUS,
     # Government
     "GCEC1": BEA,
-    "FGRECPT": BEA,
-    "FGEXPND": BEA,
-    "MTSDS133FMS": TREASURY,
+    "MTSR133FMS": TREASURY,
+    "MTSO133FMS": TREASURY,
     "FYGFGDQ188S": TREASURY,
     "FYGFDPUN": TREASURY,
     "TNWBSHNO": FED_BOARD,
@@ -117,11 +116,26 @@ SOURCE_AGENCY: dict[str, str] = {
 NY_FED_NOWCAST_AGENCY = "Federal Reserve Bank of New York"
 
 
+# Data fetched straight from the publisher rather than through FRED. Charts
+# list these keys in their sources alongside FRED series IDs.
+MTS_TABLE_9 = "MTS_TABLE_9"
+OMB_TABLE_8_4 = "OMB_TABLE_8_4"
+DIRECT_SOURCES = {
+    MTS_TABLE_9: "U.S. Department of the Treasury, Monthly Treasury Statement (Table 9)",
+    OMB_TABLE_8_4: "Office of Management and Budget, Historical Tables (Table 8.4)",
+}
+
+
 def fred_source_caption(series_ids: list[str]) -> str:
-    """'Source: <agency(ies)> via FRED (<series IDs>).'"""
-    agencies: list[str] = []
-    for sid in series_ids:
-        agency = SOURCE_AGENCY.get(sid, "FRED")
-        if agency not in agencies:
-            agencies.append(agency)
-    return f"Source: {', '.join(agencies)} via FRED ({', '.join(series_ids)})."
+    """'Source: <agency(ies)> via FRED (<series IDs>); <direct sources>.'"""
+    fred_ids = [sid for sid in series_ids if sid not in DIRECT_SOURCES]
+    parts = []
+    if fred_ids:
+        agencies: list[str] = []
+        for sid in fred_ids:
+            agency = SOURCE_AGENCY.get(sid, "FRED")
+            if agency not in agencies:
+                agencies.append(agency)
+        parts.append(f"{', '.join(agencies)} via FRED ({', '.join(fred_ids)})")
+    parts.extend(DIRECT_SOURCES[sid] for sid in series_ids if sid in DIRECT_SOURCES)
+    return f"Source: {'; '.join(parts)}."

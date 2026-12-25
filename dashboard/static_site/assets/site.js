@@ -13,7 +13,7 @@
   function storedRange() {
     try {
       var value = window.localStorage.getItem(STORE_KEY);
-      return value && value in charts[Object.keys(charts)[0]] ? value : null;
+      return value && payload.ranges.indexOf(value) !== -1 ? value : null;
     } catch (e) {
       return null;
     }
@@ -27,8 +27,16 @@
     }
   }
 
-  var globalRange = (Object.keys(charts).length && storedRange()) || payload["default"];
+  var globalRange = storedRange() || payload["default"];
   var state = {};
+
+  // A chart follows the "all charts" range when it offers that range, and
+  // otherwise shows its own default (annual charts have no 1Y/5Y; the
+  // budget-flow chart has a single variant).
+  function rangeFor(key, wanted) {
+    var chart = charts[key];
+    return chart.ranges.indexOf(wanted) !== -1 ? wanted : chart["default"];
+  }
 
   function setPressed(buttons, attr, value) {
     buttons.forEach(function (b) {
@@ -38,7 +46,7 @@
 
   function render(key) {
     var s = state[key];
-    var variants = charts[key];
+    var variants = charts[key].variants;
     var variant = (s.full && variants[s.range + "|full"]) || variants[s.range];
     var card = document.querySelector('.card[data-chart="' + key + '"]');
     window.Plotly.react("plot-" + key, variant.fig.data, variant.fig.layout, CONFIG);
@@ -47,7 +55,7 @@
   }
 
   Object.keys(charts).forEach(function (key) {
-    state[key] = { range: globalRange, full: false };
+    state[key] = { range: rangeFor(key, globalRange), full: false };
     var card = document.querySelector('.card[data-chart="' + key + '"]');
     card.querySelectorAll("button[data-range]").forEach(function (b) {
       b.addEventListener("click", function () {
@@ -73,7 +81,7 @@
       storeRange(globalRange);
       setPressed(globalButtons, "data-global-range", globalRange);
       Object.keys(charts).forEach(function (key) {
-        state[key].range = globalRange;
+        state[key].range = rangeFor(key, globalRange);
         render(key);
       });
     });
